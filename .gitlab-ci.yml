@@ -1,0 +1,20 @@
+stages:
+  - verify
+
+# Дымовые тесты: сборка тем же multi-stage Dockerfile, что и локально.
+# mvn test (юнит) выполняется внутри этапа сборки образа — CI и локальная машина идут одним путём.
+# Интеграционные тесты (Testcontainers) запускаются локально — на шаред-раннерах gitlab.com
+# docker-in-docker внутри docker недоступен; схема описана в README.
+variables:
+  DOCKER_TLS_CERTDIR: ""
+
+build-and-smoke-tests:
+  stage: verify
+  image: docker:27
+  services:
+    - docker:27-dind
+  script:
+    - docker build -t cdc-consumer:ci ./consumer
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

@@ -1,0 +1,48 @@
+
+{
+  "title": "CDC Platform — PostgreSQL → Debezium → Kafka → ClickHouse",
+  "uid": "cdc-platform",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "time": { "from": "now-1h", "to": "now" },
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Consumer lag (cdc-consumer)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(kafka_consumergroup_lag{consumergroup=\"cdc-consumer\"})", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Events processed (rate/sec)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(cdc_events_processed_total[1m]))", "refId": "A" },
+        { "expr": "sum(rate(cdc_write_errors_total[1m]))", "refId": "B" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "DLQ published (rate/5min)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum(rate(cdc_dlq_published_total[5m]))", "refId": "A" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Orders in ClickHouse (FINAL)",
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "rawSql": "SELECT count() FROM shop.shop_orders FINAL", "rawQuery": true, "format": "table", "refId": "A" }
+      ]
+    }
+  ]
+}
