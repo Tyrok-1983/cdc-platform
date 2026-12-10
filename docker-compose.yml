@@ -1,142 +1,148 @@
-
 services:
 
-  kafka:
-    image: confluentinc/cp-kafka:7.8.0
-    ports:
-      - "29092:29092"
-    environment:
-      KAFKA_NODE_ID: 1
-      CLUSTER_ID: BoKVJToCvfeeeEdNuytyIg
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:29092
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
-    healthcheck:
-      test: kafka-topics --bootstrap-server localhost:9092 --list
-      interval: 10s
-      timeout: 10s
-      retries: 10
+    kafka:
+        image: confluentinc/cp-kafka:7.8.0
+        ports:
+            - "29092:29092"
+        environment:
+            KAFKA_NODE_ID: 1
+            CLUSTER_ID: BoKVJToCvfeeeEdNuytyIg
+            KAFKA_PROCESS_ROLES: broker,controller
+            KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+            # PLAINTEXT_PROXY: адрес для трафика через Toxiproxy.
+            # Брокер слушает 9093, наружу («рекламирует») — toxiproxy:19092: клиент,
+            # подключившийся через прокси, получает из metadata адрес того же прокси,
+            # и весь дальнейший трафик идёт через токсины, а не напрямую в брокер.
+            # PLAINTEXT_HOST — листенер для доступа с хост-машины (localhost:29092).
+            # Все три переменные ниже обязаны перечислять одинаковый набор имён листенеров.
+            KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093,PLAINTEXT_HOST://0.0.0.0:29092,PLAINTEXT_PROXY://0.0.0.0:9093
+            KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092,PLAINTEXT_PROXY://toxiproxy:19092
+            KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,PLAINTEXT_PROXY:PLAINTEXT,CONTROLLER:PLAINTEXT
+            KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+            KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+            KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+            KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+            KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+            KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+        healthcheck:
+            test: kafka-topics --bootstrap-server localhost:9092 --list
+            interval: 10s
+            timeout: 10s
+            retries: 10
 
-  postgres:
-    image: postgres:16.3
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_DB: shop
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    command: >
-      postgres -c wal_level=logical -c max_replication_slots=10 -c max_wal_senders=10
-    volumes:
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql
-    healthcheck:
-      test: pg_isready -U postgres -d shop
-      interval: 5s
-      timeout: 5s
-      retries: 10
+    postgres:
+        image: postgres:16.3
+        ports:
+            - "5432:5432"
+        environment:
+            POSTGRES_DB: shop
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: postgres
+        command: >
+            postgres -c wal_level=logical -c max_replication_slots=10 -c max_wal_senders=10
+        volumes:
+            - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+        healthcheck:
+            test: pg_isready -U postgres -d shop
+            interval: 5s
+            timeout: 5s
+            retries: 10
 
-  connect:
-    image: debezium/connect:2.7.3.Final
-    depends_on:
-      kafka:
-        condition: service_healthy
-    ports:
-      - "8083:8083"
-    environment:
-      GROUP_ID: 1
-      BOOTSTRAP_SERVERS: kafka:9092
-      CONFIG_STORAGE_TOPIC: connect_configs
-      OFFSET_STORAGE_TOPIC: connect_offsets
-      STATUS_STORAGE_TOPIC: connect_status
-    healthcheck:
-      test: curl -sf http://localhost:8083/connectors
-      interval: 10s
-      timeout: 10s
-      retries: 30
-      start_period: 40s
+    connect:
+        image: debezium/connect:2.7.3.Final
+        depends_on:
+            kafka:
+                condition: service_healthy
+        ports:
+            - "8083:8083"
+        environment:
+            GROUP_ID: 1
+            BOOTSTRAP_SERVERS: kafka:9092
+            CONFIG_STORAGE_TOPIC: connect_configs
+            OFFSET_STORAGE_TOPIC: connect_offsets
+            STATUS_STORAGE_TOPIC: connect_status
+        healthcheck:
+            test: curl -sf http://localhost:8083/connectors
+            interval: 10s
+            timeout: 10s
+            retries: 30
+            start_period: 40s
 
-  clickhouse:
-    image: clickhouse/clickhouse-server:24.8.5
-    ports:
-      - "8123:8123"
-    environment:
-      CLICKHOUSE_DB: shop
-      CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ""
-    volumes:
-      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/01-init.sql
-    healthcheck:
-      test: [ "CMD-SHELL", "clickhouse-client --query 'SELECT 1'" ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 60s
+    clickhouse:
+        image: clickhouse/clickhouse-server:24.8.5
+        ports:
+            - "8123:8123"
+        environment:
+            CLICKHOUSE_DB: shop
+            CLICKHOUSE_USER: default
+            CLICKHOUSE_PASSWORD: ""
+        volumes:
+            - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+        healthcheck:
+            test: [ "CMD-SHELL", "clickhouse-client --query 'SELECT 1'" ]
+            interval: 5s
+            timeout: 5s
+            retries: 10
+            start_period: 60s
 
-  consumer:
-    build: ./consumer
-    depends_on:
-      kafka:
-        condition: service_healthy
-      clickhouse:
-        condition: service_healthy
-    ports:
-      - "8080:8080"
-    environment:
-      KAFKA_BOOTSTRAP: kafka:9092
-      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
-      CLICKHOUSE_DB: shop
-      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
-    restart: on-failure
+    consumer:
+        build: ./consumer
+        depends_on:
+            kafka:
+                condition: service_healthy
+            clickhouse:
+                condition: service_healthy
+        ports:
+            - "8080:8080"
+        environment:
+            KAFKA_BOOTSTRAP: kafka:9092
+            CLICKHOUSE_HOST: ${CLICKHOUSE_HOST:-clickhouse}
+            CLICKHOUSE_DB: shop
+            CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8123}
+            CDC_CONCURRENCY: ${CDC_CONCURRENCY:-1}
+        restart: on-failure
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui:latest
-    depends_on: [kafka]
-    ports:
-      - "8085:8080"
-    environment:
-      KAFKA_CLUSTERS_0_NAME: local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    kafka-ui:
+        image: provectuslabs/kafka-ui:latest
+        depends_on: [kafka]
+        ports:
+            - "8085:8080"
+        environment:
+            KAFKA_CLUSTERS_0_NAME: local
+            KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
-  toxiproxy:
-    image: ghcr.io/shopify/toxiproxy:2.12.0
-    ports:
-      - "8474:8474"
-    volumes:
-      - ./toxiproxy/config.json:/tmp/config.json
-    command: ["-host", "0.0.0.0", "-config", "/tmp/config.json"]
+    toxiproxy:
+        image: ghcr.io/shopify/toxiproxy:2.12.0
+        ports:
+            - "8474:8474"
+        volumes:
+            - ./toxiproxy/config.json:/tmp/config.json
+        command: ["-host", "0.0.0.0", "-config", "/tmp/config.json"]
 
-  prometheus:
-    image: prom/prometheus:v2.53.3
-    volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-    ports:
-      - "9090:9090"
+    prometheus:
+        image: prom/prometheus:v2.53.3
+        volumes:
+            - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+        ports:
+            - "9090:9090"
 
-  kafka-exporter:
-    image: danielqsj/kafka-exporter
-    command: ["--kafka.server=kafka:9092"]
-    ports:
-      - "9308:9308"
-    depends_on:
-      kafka:
-        condition: service_healthy
+    kafka-exporter:
+        image: danielqsj/kafka-exporter
+        command: ["--kafka.server=kafka:9092"]
+        ports:
+            - "9308:9308"
+        depends_on:
+            kafka:
+                condition: service_healthy
 
-  grafana:
-    image: grafana/grafana:11.5.2
-    depends_on: [prometheus]
-    ports:
-      - "3000:3000"
-    environment:
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
-      GF_SECURITY_ADMIN_PASSWORD: admin
-    volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning
-      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    grafana:
+        image: grafana/grafana:11.5.2
+        depends_on: [prometheus]
+        ports:
+            - "3000:3000"
+        environment:
+            GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+            GF_SECURITY_ADMIN_PASSWORD: admin
+        volumes:
+            - ./grafana/provisioning:/etc/grafana/provisioning
+            - ./grafana/dashboards:/var/lib/grafana/dashboards

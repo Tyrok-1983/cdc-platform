@@ -18,6 +18,7 @@ import org.springframework.kafka.listener.MessageListenerContainer;
 import java.time.Duration;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -38,12 +39,24 @@ class CdcErrorHandlerTest {
     }
 
     @Test
-    void poisonMessageGoesToDlqAndIsAcked() {
-        newHandler().handleRemaining(new PayloadParseException("bad"), List.of(record), consumer, container);
+    void poisonMessageHandledPerRecordViaHandleOne() {
+        boolean handled = newHandler().handleOne(new PayloadParseException("bad"), record, consumer, container);
 
+        // запись считается обработанной: offset подтвердится, контейнер перейдёт к следующей
+        assertThat(handled).isTrue();
         verify(dlqPublisher).publish(eq(record), any(PayloadParseException.class));
         verify(consumer, never()).seek(any(), anyLong());
         verify(container, never()).pausePartition(any());
+    }
+
+    @Test
+    void nonPoisonDelegatedToHandleRemaining() {
+        // вернём false — контейнер должен вызвать handleRemaining (здесь проверяем сам факт делегирования)
+        assertThat(newHandler().handleOne(
+                new DataAccessResourceFailureException("Connection refused"),
+                record, consumer, container)).isFalse();
+        verifyNoInteractions(dlqPublisher);
+        verify(consumer, never()).seek(any(), anyLong());
     }
 
     @Test

@@ -1,16 +1,14 @@
-{
-  "proxies": [
-    {
-      "name": "clickhouse",
-      "listen": "0.0.0.0:18123",
-      "upstream": "clickhouse:8123",
-      "enabled": true
-    },
-    {
-      "name": "kafka",
-      "listen": "0.0.0.0:19092",
-      "upstream": "kafka:9092",
-      "enabled": true
-    }
-  ]
-}
+[
+  {
+    "name": "clickhouse",
+    "listen": "0.0.0.0:18123",
+    "upstream": "clickhouse:8123",
+    "enabled": true
+  },
+  {
+    "name": "kafka",
+    "listen": "0.0.0.0:19092",
+    "upstream": "kafka:9092",
+    "enabled": true
+  }
+]

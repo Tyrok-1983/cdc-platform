@@ -3,13 +3,13 @@ package com.example.cdc.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -21,10 +21,9 @@ import java.util.concurrent.TimeoutException;
  * исключение пробрасывается наверх, offset не подтверждается,
  * событие вернётся на обработку. Потери данных нет.
  */
+@Slf4j
 @Service
 public class DlqPublisher {
-
-    private static final Logger log = LoggerFactory.getLogger(DlqPublisher.class);
 
     private final KafkaTemplate<String, String> kafka;
     private final ObjectMapper objectMapper;
@@ -57,7 +56,7 @@ public class DlqPublisher {
         }
         // CommonErrorHandler отдаёт ConsumerRecord<?, ?>; типы в рантайме — String,
         // но компилятор этого не знает. null сохраняем как null, а не как строку "null".
-        String key = record.key() == null ? null : String.valueOf(record.key());
+        String key = Objects.toString(record.key(), null);
         try {
             kafka.send(dlqTopic, key, payload)
                     .get(10, TimeUnit.SECONDS);
@@ -95,8 +94,8 @@ public class DlqPublisher {
             this.originalTopic = record.topic();
             this.originalPartition = record.partition();
             this.originalOffset = record.offset();
-            this.originalKey = record.key() == null ? null : String.valueOf(record.key());
-            this.originalValue = record.value() == null ? null : String.valueOf(record.value());
+            this.originalKey = Objects.toString(record.key(), null);
+            this.originalValue = Objects.toString(record.value(), null);
             this.errorClass = cause == null ? null : cause.getClass().getName();
             this.errorMessage = cause == null ? null : cause.getMessage();
         }

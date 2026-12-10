@@ -1,4 +1,3 @@
-
 {
   "title": "CDC Platform — PostgreSQL → Debezium → Kafka → ClickHouse",
   "uid": "cdc-platform",
@@ -37,11 +36,11 @@
     },
     {
       "type": "stat",
-      "title": "Orders in ClickHouse (FINAL)",
+      "title": "Orders in ClickHouse (FINAL, alive)",
       "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "targets": [
-        { "rawSql": "SELECT count() FROM shop.shop_orders FINAL", "rawQuery": true, "format": "table", "refId": "A" }
+        { "rawSql": "SELECT count() FROM shop.shop_orders FINAL WHERE deleted = 0", "rawQuery": true, "format": "table", "refId": "A" }
       ]
     }
   ]

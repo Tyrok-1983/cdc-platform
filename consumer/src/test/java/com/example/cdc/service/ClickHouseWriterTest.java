@@ -4,6 +4,9 @@ import com.example.cdc.model.CdcEvent;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import io.github.resilience4j.retry.RetryConfig;
+import io.github.resilience4j.retry.RetryRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,11 +39,28 @@ class ClickHouseWriterTest {
     private ClickHouseWriter writer;
 
     private static final CdcEvent EVENT =
-            new CdcEvent("c", 3L, "Ivan", new BigDecimal("150.50"), "PAID", 1700000000123L);
+            new CdcEvent("c", 3L, "Ivan", new BigDecimal("150.50"), "PAID", 4242L, false);
 
     @BeforeEach
     void setUp() {
-        writer = new ClickHouseWriter(jdbc, new SimpleMeterRegistry());
+        // конфигурация повторяет прод: параметры — как в application.yml (resilience4j.*),
+        // предикат классификации — как в Resilience4jConfig (RetryConfigCustomizer).
+        // Без retryOnException ретрай resilience4j по умолчанию повторял бы ВСЕ исключения —
+        // включая не-временные, что не соответствует прод-поведению.
+        RetryRegistry retryRegistry = RetryRegistry.of(
+                RetryConfig.custom()
+                        .maxAttempts(3)
+                        .retryOnException(TransientErrors::isTransient)
+                        .build());
+        CircuitBreakerRegistry cbRegistry = CircuitBreakerRegistry.of(
+                CircuitBreakerConfig.custom()
+                        .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+                        .slidingWindowSize(10)
+                        .minimumNumberOfCalls(10)
+                        .failureRateThreshold(50)
+                        .recordException(TransientErrors::isTransient)
+                        .build());
+        writer = new ClickHouseWriter(jdbc, new SimpleMeterRegistry(), retryRegistry, cbRegistry);
     }
 
     @Test
@@ -56,7 +76,8 @@ class ClickHouseWriterTest {
         verify(statement).setBigDecimal(3, new BigDecimal("150.50"));
         verify(statement).setString(4, "PAID");
         verify(statement).setString(5, "c");
-        verify(statement).setLong(6, 1700000000123L);
+        verify(statement).setInt(6, 0);
+        verify(statement).setLong(7, 4242L);
     }
 
     @Test

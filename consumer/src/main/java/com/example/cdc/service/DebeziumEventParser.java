@@ -3,26 +3,31 @@ package com.example.cdc.service;
 import com.example.cdc.model.CdcEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Парсер Debezium-конверта (JsonConverter, schemas.enable=false):
  * value = { before, after, source, op, ts_ms, ... }, key = { id }.
+ *
+ * Версия события — source.lsn (позиция WAL): монотонный порядок гарантирован.
+ * У снапшот-событий (op='r') LSN нет — берём 0.
  */
 @Service
+@RequiredArgsConstructor
 public class DebeziumEventParser {
+
+    private static final Set<String> SUPPORTED_OPS = Set.of("c", "u", "d", "r");
 
     private final ObjectMapper mapper;
 
-    public DebeziumEventParser(ObjectMapper mapper) {
-        this.mapper = mapper;
-    }
-
     public Optional<CdcEvent> parse(String key, String value) {
-        if (value == null || value.isBlank()) {
+        if (StringUtils.isBlank(value)) {
             // tombstone после DELETE — событие «записать нечего», но оно валидно
             return Optional.empty();
         }
@@ -32,10 +37,11 @@ public class DebeziumEventParser {
                 throw new PayloadParseException("not a Debezium envelope: field 'op' is missing");
             }
             String op = root.get("op").asText();
-            if (!isSupported(op)) {
+            if (!SUPPORTED_OPS.contains(op)) {
                 throw new PayloadParseException("unsupported op: " + op);
             }
-            JsonNode image = "d".equals(op) ? root.path("before") : root.path("after");
+            boolean deleted = "d".equals(op);
+            JsonNode image = deleted ? root.path("before") : root.path("after");
             if (image.isMissingNode() || image.isNull()) {
                 throw new PayloadParseException("no row image for op=" + op);
             }
@@ -45,7 +51,8 @@ public class DebeziumEventParser {
                     image.path("customer").asText(),
                     new BigDecimal(image.path("amount").asText()),
                     image.path("status").asText(),
-                    root.path("source").path("ts_ms").asLong(0L)
+                    root.path("source").path("lsn").asLong(0L),
+                    deleted
             ));
         } catch (PayloadParseException e) {
             throw e;
@@ -54,12 +61,8 @@ public class DebeziumEventParser {
         }
     }
 
-    private boolean isSupported(String op) {
-        return "c".equals(op) || "u".equals(op) || "d".equals(op) || "r".equals(op);
-    }
-
     private long extractId(String key, JsonNode image) {
-        if (key != null && !key.isBlank()) {
+        if (StringUtils.isNotBlank(key)) {
             try {
                 JsonNode k = mapper.readTree(key);
                 if (k.has("id")) {

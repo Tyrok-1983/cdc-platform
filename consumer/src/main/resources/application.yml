@@ -1,4 +1,3 @@
-
 spring:
   application:
     name: cdc-consumer
@@ -35,3 +34,25 @@ cdc:
   source-topic: ${CDC_SOURCE_TOPIC:dbserver1.shop.orders}
   dlq-topic: ${CDC_DLQ_TOPIC:cdc-dlq}
   resume-delay: ${CDC_RESUME_DELAY:10s}
+  concurrency: ${CDC_CONCURRENCY:1}
+
+# Все параметры retry и circuit breaker — здесь, а не в коде:
+# меняются без пересборки образа, per-environment через переменные/профили.
+resilience4j:
+  retry:
+    instances:
+      clickhouse:
+        max-attempts: 3
+        wait-duration: 50ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0
+  circuitbreaker:
+    instances:
+      clickhouse:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true

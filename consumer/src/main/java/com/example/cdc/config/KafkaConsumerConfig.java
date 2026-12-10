@@ -19,12 +19,14 @@ public class KafkaConsumerConfig {
     public ConcurrentKafkaListenerContainerFactory<String, String> cdcContainerFactory(
             ConsumerFactory<String, String> consumerFactory,
             DlqPublisher dlqPublisher,
-            @Value("${cdc.resume-delay:10s}") Duration resumeDelay) {
+            @Value("${cdc.resume-delay:10s}") Duration resumeDelay,
+            @Value("${cdc.concurrency:1}") int concurrency) {
 
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
-        factory.setConcurrency(1);
+        // concurrency <= числа партиций топика; масштабирование — N партиций + N инстансов
+        factory.setConcurrency(concurrency);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
         factory.setCommonErrorHandler(new CdcErrorHandler(dlqPublisher, resumeDelay));
         return factory;

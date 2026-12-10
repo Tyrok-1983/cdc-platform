@@ -20,7 +20,7 @@ class DebeziumEventParserTest {
         String value = """
                 {"before": null,
                  "after": {"id": 3, "customer": "Ivan", "amount": 150.50, "status": "PAID"},
-                 "source": {"ts_ms": 1700000000123},
+                 "source": {"ts_ms": 1700000000123, "lsn": 25165010},
                  "op": "c"}
                 """;
         Optional<CdcEvent> event = parser.parse(KEY, value);
@@ -32,7 +32,8 @@ class DebeziumEventParserTest {
         assertThat(e.customer()).isEqualTo("Ivan");
         assertThat(e.amount()).isEqualByComparingTo(new BigDecimal("150.50"));
         assertThat(e.status()).isEqualTo("PAID");
-        assertThat(e.sourceTsMs()).isEqualTo(1700000000123L);
+        assertThat(e.lsn()).isEqualTo(25165010L);
+        assertThat(e.deleted()).isFalse();
     }
 
     @Test
@@ -40,38 +41,46 @@ class DebeziumEventParserTest {
         String value = """
                 {"before": {"id": 3, "customer": "Ivan", "amount": 150.50, "status": "PAID"},
                  "after": {"id": 3, "customer": "Ivan", "amount": 200.00, "status": "SHIPPED"},
-                 "source": {"ts_ms": 1700000000456},
+                 "source": {"ts_ms": 1700000000456, "lsn": 25165011},
                  "op": "u"}
                 """;
         Optional<CdcEvent> e = parser.parse(KEY, value);
         assertThat(e).isPresent();
         assertThat(e.get().amount()).isEqualByComparingTo(new BigDecimal("200.00"));
         assertThat(e.get().status()).isEqualTo("SHIPPED");
+        assertThat(e.get().lsn()).isEqualTo(25165011L);
+        assertThat(e.get().deleted()).isFalse();
     }
 
     @Test
-    void deleteEventUsesBeforeImage() {
+    void deleteEventUsesBeforeImageAndMarksDeleted() {
         String value = """
                 {"before": {"id": 3, "customer": "Ivan", "amount": 150.50, "status": "PAID"},
                  "after": null,
-                 "source": {"ts_ms": 1700000000789},
+                 "source": {"ts_ms": 1700000000789, "lsn": 25165012},
                  "op": "d"}
                 """;
         Optional<CdcEvent> e = parser.parse(KEY, value);
         assertThat(e).isPresent();
         assertThat(e.get().op()).isEqualTo("d");
         assertThat(e.get().id()).isEqualTo(3L);
+        assertThat(e.get().deleted()).isTrue();
+        assertThat(e.get().lsn()).isEqualTo(25165012L);
     }
 
     @Test
-    void parsesSnapshotReadEvent() {
+    void snapshotReadEventHasZeroLsn() {
+        // у снапшот-событий LSN нет — версией служит 0 (снапшот всегда старше стриминга)
         String value = """
                 {"before": null,
                  "after": {"id": 1, "customer": "Ann", "amount": 10.00, "status": "NEW"},
                  "source": {"ts_ms": 1700000000000},
                  "op": "r"}
                 """;
-        assertThat(parser.parse(KEY, value)).isPresent();
+        Optional<CdcEvent> e = parser.parse(KEY, value);
+        assertThat(e).isPresent();
+        assertThat(e.get().lsn()).isZero();
+        assertThat(e.get().deleted()).isFalse();
     }
 
     @Test
